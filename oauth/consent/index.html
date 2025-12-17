@@ -1,16 +1,80 @@
 <!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <title>OAuth Consent</title>
-  </head>
-  <body>
-    <h2>OAuth Consent</h2>
-    <p>
-      This page exists to satisfy Supabase OAuth Server requirements.
-    </p>
-    <p>
-      If you were redirected here automatically, you may close this window.
-    </p>
-  </body>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>OAuth Consent</title>
+</head>
+<body>
+  <h2>Authorize access</h2>
+  <div id="status">Loading…</div>
+  <div id="details" style="display:none">
+    <p><b>App:</b> <span id="appname"></span></p>
+    <p><b>Scopes:</b> <span id="scopes"></span></p>
+    <button id="approve">Approve</button>
+    <button id="deny">Deny</button>
+  </div>
+
+  <script type="module">
+    import { createClient } from "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm";
+
+    const SUPABASE_URL = "https://mbhhnblmkbbdzqltdtfg.supabase.co";
+    const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im1iaGhuYmxta2JiZHpxbHRkdGZnIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjU5MTgxODAsImV4cCI6MjA4MTQ5NDE4MH0.XhvmLawmnnQSKmBfdW1q9L-eE9oxEkhofEX1CzRal28";
+    const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    const params = new URLSearchParams(location.search);
+    const authorization_id = params.get("authorization_id");
+
+    const statusEl = document.getElementById("status");
+    const detailsEl = document.getElementById("details");
+
+    if (!authorization_id) {
+      statusEl.textContent = "Missing authorization_id.";
+      throw new Error("Missing authorization_id");
+    }
+
+    // 1) ensure user is logged in
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session) {
+      // simplest: send them to your normal login page (could be /)
+      // but keep the authorization_id so they return here.
+      statusEl.innerHTML = `
+        You must sign in first.<br/>
+        <a href="${SUPABASE_URL}/auth/v1/authorize?provider=github&redirect_to=${encodeURIComponent(location.href)}">Sign in with GitHub</a>
+      `;
+      // Better: build a proper login page for email/GitHub and redirect back here.
+      // For now we just show a link.
+      throw new Error("Not logged in");
+    }
+
+    // 2) fetch details
+    const { data: authz, error } =
+      await supabase.auth.oauth.getAuthorizationDetails(authorization_id);
+
+    if (error) {
+      statusEl.textContent = "Error loading authorization details: " + error.message;
+      throw error;
+    }
+
+    // Show details
+    document.getElementById("appname").textContent = authz?.client_name ?? "(unknown)";
+    document.getElementById("scopes").textContent = authz?.scopes?.join(" ") ?? "(none)";
+    statusEl.textContent = "";
+    detailsEl.style.display = "block";
+
+    // 3) approve / deny
+    document.getElementById("approve").onclick = async () => {
+      const { data, error } =
+        await supabase.auth.oauth.approveAuthorization(authorization_id);
+      if (error) return alert(error.message);
+      location.href = data.redirect_to;
+    };
+
+    document.getElementById("deny").onclick = async () => {
+      const { data, error } =
+        await supabase.auth.oauth.denyAuthorization(authorization_id);
+      if (error) return alert(error.message);
+      location.href = data.redirect_to;
+    };
+  </script>
+</body>
 </html>
